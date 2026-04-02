@@ -1,0 +1,113 @@
+# docker-compose.yml
+version: '3.8'
+
+services:
+  # MongoDB Database
+  mongodb:
+    image: mongo:7.0
+    container_name: dj-agency-mongodb
+    restart: always
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: admin
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD}
+      MONGO_INITDB_DATABASE: dj_agency
+    volumes:
+      - mongodb_data:/data/db
+      - ./backend/scripts/init-mongo.js:/docker-entrypoint-initdb.d/init-mongo.js:ro
+    ports:
+      - "27017:27017"
+    networks:
+      - dj-agency-network
+
+  # Redis Cache
+  redis:
+    image: redis:7-alpine
+    container_name: dj-agency-redis
+    restart: always
+    volumes:
+      - redis_data:/data
+    ports:
+      - "6379:6379"
+    networks:
+      - dj-agency-network
+
+  # Backend API
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: dj-agency-backend
+    restart: always
+    environment:
+      NODE_ENV: production
+      PORT: 5000
+      MONGODB_URI: mongodb://admin:${MONGO_ROOT_PASSWORD}@mongodb:27017/dj_agency?authSource=admin
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_OWNER_SECRET: ${JWT_OWNER_SECRET}
+      FRONTEND_URL: https://djagency.live
+      ADMIN_URL: https://admin.djagency.live
+    ports:
+      - "5000:5000"
+    depends_on:
+      - mongodb
+      - redis
+    networks:
+      - dj-agency-network
+    volumes:
+      - ./backend/logs:/app/logs
+
+  # Frontend (Next.js)
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: dj-agency-frontend
+    restart: always
+    environment:
+      NEXT_PUBLIC_API_URL: https://api.djagency.live
+    ports:
+      - "3000:3000"
+    networks:
+      - dj-agency-network
+
+  # Admin Panel
+  admin-panel:
+    build:
+      context: ./admin-panel
+      dockerfile: Dockerfile
+    container_name: dj-agency-admin
+    restart: always
+    environment:
+      NEXT_PUBLIC_API_URL: https://api.djagency.live
+    ports:
+      - "3001:3001"
+    networks:
+      - dj-agency-network
+
+  # Nginx Reverse Proxy
+  nginx:
+    image: nginx:alpine
+    container_name: dj-agency-nginx
+    restart: always
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/ssl:/etc/nginx/ssl:ro
+      - ./frontend/.next/static:/var/www/static:ro
+    depends_on:
+      - frontend
+      - admin-panel
+      - backend
+    networks:
+      - dj-agency-network
+
+volumes:
+  mongodb_data:
+  redis_data:
+
+networks:
+  dj-agency-network:
+    driver: bridge
